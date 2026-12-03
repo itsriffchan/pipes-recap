@@ -1,0 +1,4 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/video/a", "title": null, "uploader": null, "uploader_url": null, "access_date": null, "repeat_count": 3 },
+  { "uid": 2, "service_id": 0, "url": "https://example.invalid/video/b", "title": "Synthetic video B", "uploader": "Synthetic channel", "uploader_url": null, "access_date": "not-a-date", "repeat_count": 1 }
+]

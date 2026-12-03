@@ -1,0 +1,2 @@
+# Preserve the exact upstream bytes used by the vendor integrity manifest.
+vendor/* -text

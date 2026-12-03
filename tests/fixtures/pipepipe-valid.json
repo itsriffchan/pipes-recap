@@ -1,0 +1,8 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/pipe-video/a", "title": "Synthetic Pipe video A", "uploader": "Synthetic Pipe channel A", "uploader_url": "https://example.invalid/pipe-channel/a", "access_date": 1735689599000, "repeat_count": 2, "is_paid": 0 },
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/pipe-video/a", "title": "Synthetic Pipe video A", "uploader": "Synthetic Pipe channel A", "uploader_url": "https://example.invalid/pipe-channel/a", "access_date": 1735689600000, "repeat_count": 3, "is_paid": 0 },
+  { "uid": 2, "service_id": 0, "url": "https://example.invalid/pipe-video/b", "title": "Synthetic Pipe video B", "uploader": "Synthetic Pipe channel A", "uploader_url": "https://example.invalid/pipe-channel/a", "access_date": 1740787200000, "repeat_count": 1, "is_paid": 1 },
+  { "uid": 3, "service_id": 0, "url": "https://example.invalid/pipe-video/c", "title": "Synthetic Pipe video C", "uploader": "Synthetic Pipe channel B", "uploader_url": "https://example.invalid/pipe-channel/b", "access_date": 1767225599000, "repeat_count": 2, "is_paid": 0 },
+  { "uid": 4, "service_id": 5, "url": "https://example.invalid/pipe-bili/a", "title": "Synthetic non-YouTube video A", "uploader": "Synthetic non-YouTube channel", "uploader_url": null, "access_date": 1767225600000, "repeat_count": 20, "is_paid": 0 },
+  { "uid": 5, "service_id": 6, "url": "https://example.invalid/pipe-nico/a", "title": "Synthetic non-YouTube video B", "uploader": "Synthetic non-YouTube channel", "uploader_url": null, "access_date": 1767225600000, "repeat_count": 10, "is_paid": 0 }
+]

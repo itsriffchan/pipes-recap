@@ -1,0 +1,4 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/pipe-video/a", "title": "", "uploader": "", "uploader_url": null, "access_date": null, "repeat_count": 3, "is_paid": 0 },
+  { "uid": 2, "service_id": 0, "url": "https://example.invalid/pipe-video/b", "title": "Synthetic Pipe video B", "uploader": "Synthetic Pipe channel", "uploader_url": null, "access_date": "invalid", "repeat_count": 1, "is_paid": 0 }
+]

@@ -1,0 +1,5 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/pipe-video/a", "title": "Synthetic bad count A", "uploader": "", "uploader_url": null, "access_date": 1735689600000, "repeat_count": -1, "is_paid": 0 },
+  { "uid": 2, "service_id": 0, "url": "", "title": "Synthetic missing URL", "uploader": "", "uploader_url": null, "access_date": 1735689600000, "repeat_count": 1, "is_paid": 0 },
+  { "uid": 3, "service_id": 0, "url": "https://example.invalid/pipe-video/c", "title": "Synthetic bad count B", "uploader": "", "uploader_url": null, "access_date": 1735689600000, "repeat_count": "invalid", "is_paid": 0 }
+]

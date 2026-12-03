@@ -4,9 +4,9 @@
 
 The site name is `___pipe recap`: exactly three leading underscores, lowercase, and a space before `recap`. Use this literal name for the centered wordmark, page title, and exported cards. The static demo and documentation use this name.
 
-Build a year-in-review experience for people who watch YouTube through alternative clients such as NewPipe and PipePipe. The product turns an exported watch history into a private, shareable set of viewing insights within a minimal, single-page workspace.
+Build a private viewing recap for people who watch YouTube through alternative clients such as NewPipe and PipePipe. The initial formats summarize retained NewPipe and PipePipe history. A true annual recap requires separately dated playback events, which neither verified format preserves for every play.
 
-Center the project logo/name above a two-column layout: a local file-import container on the left and recap output on the right. Use a soft red-and-white theme, with personality coming from typography, spacing, and restrained visual details. This direction supersedes the initial demo's long scrolling overview, large promotional hero, multicolor cards, and decorative copy. The static demo now follows this layout with an empty output state, an explicit sample-data action, and in-place insight navigation. File selection and dropping show an unsupported-import notice without reading the file; no real importer is implemented.
+Center the project logo/name above a two-column layout: a local file-import container on the left and recap output on the right. Use a soft red-and-white theme, with personality coming from typography, spacing, and restrained visual details. The browser implementation reads NewPipe schema 9 or PipePipe schema 901/902 ZIP/databases locally, presents an import review, and generates supported insights in place. The sample action uses synthetic normalized records and the same analytics. The previous scrolling overview and fabricated annual aggregates are removed.
 
 This is an independent project. It is not affiliated with or endorsed by YouTube, NewPipe, or PipePipe, and it must not imply that its analytics come from YouTube unless the user imported data from an official YouTube export.
 
@@ -21,7 +21,7 @@ This is an independent project. It is not affiliated with or endorsed by YouTube
 ## Goals
 
 - Import a user's watch-history export from supported alternative YouTube apps.
-- Offer a compact annual recap in the same workspace as the file importer, using navigable cards when needed to keep the output manageable.
+- Offer a compact recap in the same workspace as the file importer, using navigable cards when needed to keep the output manageable. Label its scope honestly; retained-history totals are not annual totals.
 - Present transparent metrics such as total watched items, most-watched channels, recurring topics inferred from metadata, and activity over time.
 - Let users select a year or date range when the source data supports it.
 - Allow users to export or share recap cards without exposing their full history.
@@ -49,7 +49,7 @@ This is an independent project. It is not affiliated with or endorsed by YouTube
 
 1. **Start:** Show centered branding, the file-import container on the left, and the empty output container on the right. Explain local processing and verified input formats concisely beside the file action.
 2. **Import:** Let the user choose a local file, identify its format, validate it, and show a concise preview in the import container. The user-facing idea of an "upload" means reading the file on-device, not transferring it to a server. Keep validation errors beside the file action and leave output empty when no valid result is available.
-3. **Choose period:** In the import container, offer available years and date ranges based on the imported timestamps. Explain incomplete coverage where detectable.
+3. **Review scope:** Show source format, usable video/play totals, retained last-seen date range in UTC, and warnings. Both supported formats have cumulative counts covering retained history. A year selector affects only the last-seen chart; it does not filter cumulative play counts. Offer true annual/date-range filtering only for a future source with event timestamps.
 4. **Generate recap:** Calculate supported metrics and reveal the recap in the right-hand output container, on the same page. Use a compact first summary and navigate further insights in place.
 5. **Explore and share:** Let the user navigate insights, inspect metric definitions, optionally hide sensitive cards, and preview/export selected cards. A separate full-screen story is not required for the core experience.
 6. **Clear data:** Provide a straightforward way to remove imported data and generated results, returning the workspace to its initial empty state.
@@ -58,10 +58,10 @@ This is an independent project. It is not affiliated with or endorsed by YouTube
 
 When several insights are available, present them as a short sequence inside the output container. Show one card at a time with compact previous/next controls and a position indicator; do not require scrolling through a long stack of cards. Use direct descriptive headings rather than quotes or promotional slogans. For example:
 
-1. Your year in watching: selected period and total recorded views.
-2. Your viewing rhythm: activity by month or day, with gaps clearly represented.
-3. Your top channels: ranked by recorded views.
-4. Your repeat watches: videos watched more than once, when the source records repeated events.
+1. History overview: retained recorded plays, unique video URLs, and known channel groups.
+2. Last seen: videos grouped by their latest retained access month, with a UTC year selector. This is not a monthly watch-activity chart. Omit if no dates are usable.
+3. Top channel groups: ranked by retained recorded plays. Omit if every channel identity is unknown.
+4. Repeat watches: count of videos with more than one retained play, and up to three such videos ranked by their count.
 5. Your discovery mix: category or topic distribution only when metadata supports it; label any classification as inferred.
 6. Your late-night / peak-time patterns: only when local timestamps and timezone handling are reliable.
 7. A compact summary with user-selected highlights and an export/share action.
@@ -74,18 +74,48 @@ Cards must be omitted rather than fabricated when the imported data cannot suppo
 
 Begin with file-based imports, not account connections. Prioritize export formats that users can obtain through the supported apps and document each tested app/version and export path in the product's help text.
 
-Treat every imported format as an adapter that maps source records into a common internal event shape:
+### Implemented importer: NewPipe schema 9
+
+The initial adapter is source-verified against **NewPipe v0.29.2**, with valid, partial, and malformed synthetic fixtures. An actual Android-exported backup has not yet been tested; compatibility claims remain experimental. Export path: **Settings → Backup and restore → Export database**.
+
+- Accept a standard single-part ZIP containing one root-level `newpipe.db`, or an extracted SQLite database with `PRAGMA user_version = 9` and the required history/stream columns. Ignore settings files entirely, including legacy serialized settings. [Export implementation](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/src/main/java/org/schabi/newpipe/settings/export/ImportExportManager.kt), [backup filenames](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/src/main/java/org/schabi/newpipe/settings/export/BackupFileLocator.kt).
+- Read `stream_history` joined to `streams`. Required fields are stream identifiers, service ID, URL, title/uploader columns, access date, and repeat count; absent `uploader_url` falls back to name grouping with a warning. [Schema 9](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/schemas/org.schabi.newpipe.database.AppDatabase/9.json).
+- Include YouTube (`service_id = 0`) only. Report excluded non-YouTube rows. [Service registry](https://github.com/TeamNewPipe/NewPipeExtractor/blob/master/extractor/src/main/java/org/schabi/newpipe/extractor/ServiceList.java).
+- Treat `repeat_count` as a retained play count, not a count of extra replays. NewPipe increments it while replacing the latest access date; marking a video watched can create a zero-play row. Exclude zero-play rows from playback metrics and report them. [History recording](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/src/main/java/org/schabi/newpipe/local/history/HistoryRecordManager.kt).
+- Aggregate retained rows per video URL by summing positive play counts and taking the latest known access date. This matches NewPipe's sum/latest statistics approach; it does not reconstruct earlier play times. [Statistics query](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/src/main/java/org/schabi/newpipe/database/history/dao/StreamHistoryDAO.kt).
+- Timestamps are UTC epoch milliseconds, not seconds or guessed device-local times. Invalid/missing dates remain unknown; if any row for a video has an unknown date, omit that video's last-seen point rather than claiming an older known date is latest. [Timestamp converters](https://github.com/TeamNewPipe/NewPipe/blob/v0.29.2/app/src/main/java/org/schabi/newpipe/database/Converters.kt).
+- Limits: 32 MiB selected file, 64 MiB expanded database, 100,000 history rows, and 1,000 ZIP entries. Validate ZIP structure, compression, expanded size and CRC; check SQLite integrity and schema before normalization. Refuse oversize imports rather than silently truncate them. SQLite work is synchronous and may briefly pause the UI on large imports.
+- Unsupported: schema versions outside the explicit NewPipe/PipePipe profiles, PipePipe X, subscriptions/settings-only JSON, encrypted database entries, ZIP64/split archives, nested/duplicate database entries, and nonempty database WAL files packaged alongside a database. Direct `.db` input must be a complete/checkpointed copy; a missing external journal cannot be detected from the database alone.
+
+### Implemented compatibility profiles: PipePipe schemas 901 and 902
+
+The shared reader also supports **PipePipe schemas 901 and 902**, source-verified against the definitions shipped with **PipePipe v5.6.2**. That release pins PipePipeClient commit `bd446b967f91cc71d32bf66ddc1f436666144735`; its active database version is 902, and its source tree also retains the 901 schema. These profiles have synthetic valid, partial, malformed, and empty fixture coverage. Actual Android-exported backup compatibility is still unverified. Older/other schema numbers and PipePipe X are not implicitly supported.
+
+- PipePipe's full ZIP uses the same root `newpipe.db` plus `newpipe.settings` and `preferences.json`. Use **Export database** in PipePipe's backup settings, not its settings-only/subscriptions export. Only the database entry is decompressed. [PipePipe export implementation](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/src/main/java/org/schabi/newpipe/settings/ContentSettingsManager.kt), [backup controls](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/src/main/java/org/schabi/newpipe/settings/BackupSettingsFragment.java).
+- Detect the format from `PRAGMA user_version` and validate required tables/columns. PipePipe profiles additionally require the `streams.is_paid` column present in the source definitions; its value is not used in recap metrics. Show `PipePipe schema 901` or `PipePipe schema 902` in review. Filenames and schema numbers alone are not authenticated proof of app origin. [Schema 901](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/schemas/org.schabi.newpipe.database.AppDatabase/901.json), [schema 902](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/schemas/org.schabi.newpipe.database.AppDatabase/902.json).
+- The required history columns and cumulative-play semantics match the NewPipe adapter. PipePipe replaces the latest access timestamp and increments the count; its statistics query sums retained rows. Reuse normalization, UTC last-seen handling, analytics, import limits, and selected-only export. Do not reinterpret its date-filtered statistics query as evidence of per-play timestamps. [History updates](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/src/main/java/org/schabi/newpipe/local/history/HistoryRecordManager.java), [statistics query](https://github.com/InfinityLoop1308/PipePipeClient/blob/bd446b967f91cc71d32bf66ddc1f436666144735/app/src/main/java/org/schabi/newpipe/database/history/dao/StreamHistoryDAO.java).
+- Keep YouTube service ID 0 only. Bilibili (5), Niconico (6), and plugin/other services are excluded and counted in the import notes. This is backup compatibility for YouTube recaps, not support for every service available in PipePipe. [Released extractor service registry](https://github.com/InfinityLoop1308/PipePipeExtractor/blob/60fbf00ea3e4bad4570b1788195008f73d46d0e6/extractor/src/main/java/org/schabi/newpipe/extractor/ServiceList.java).
+- No extra dependencies, settings deserialization, network calls, persistence, or external conversion step are introduced. Both clients share the same bounded ZIP/SQLite reader in `src/import-newpipe.js`.
+
+Adapters must preserve whether data represents individual events or cumulative records. The current normalized model is:
 
 ```text
-WatchEvent
-- videoId: optional stable source identifier
+HistoryItem
+- id: source service ID + retained video URL
 - title: optional
-- channelName: optional
-- watchedAt: optional timestamp with known or unknown timezone
-- durationSeconds: optional; only if explicitly present and trustworthy
-- source: required app/export identifier
-- sourceRecordId: optional stable identifier for deduplication
+- channelKey: optional uploader URL, otherwise normalized uploader name
+- channelName: optional display name
+- plays: positive safe integer, accumulated across retained rows
+- lastSeen: optional UTC epoch-millisecond timestamp
+
+ImportResult
+- items: normalized HistoryItem records
+- source, schemaVersion, sample: source/fixture labels
+- rowCount: input history row count
+- warnings: fixed messages with numeric counts, never raw record snippets
 ```
+
+Deduplicate identical rows only when the source `(stream_id, access_date)` key is valid and identical; conflicting counts at the same key reject the import. Different retained dates are separate count-bearing rows. Reject missing identifiers/URLs and missing, negative, fractional, or unsafe counts with row warnings. Never expand cumulative counts into invented events. Unknown metadata does not erase known play counts. Unknown channels remain separate from named groups.
 
 Preserve unknown fields only when needed for forward-compatible parsing, and do not retain raw input longer than needed to generate the recap unless the user chooses to save it. A missing field is unknown, not zero.
 
@@ -103,9 +133,12 @@ Preserve unknown fields only when needed for forward-compatible parsing, and do 
 
 Metrics should have written definitions close to their implementation and be tested against hand-verifiable fixtures.
 
-- **Recorded views:** Number of valid watch events in the selected period after documented deduplication. This is not necessarily equal to YouTube's view count.
-- **Unique videos:** Count of distinct stable video IDs. If IDs are unavailable, omit the metric rather than relying on title matching.
-- **Top channels:** Count events grouped by normalized channel identity. Keep unknown channel values separate.
+- **Recorded plays (NewPipe/PipePipe):** Sum of positive safe-integer counts from valid retained YouTube rows, after reliable-key deduplication. This is neither an annual total nor proof of completed views. Skipped rows are reported; counts describe usable retained records only.
+- **Unique videos (NewPipe/PipePipe):** Count of distinct retained YouTube video URLs with positive play counts. Never match by title or count cached playlist-only streams as watched.
+- **Channel groups:** Group by uploader URL where available; otherwise by NFKC-normalized, control-stripped, trimmed, case-insensitive uploader name. Display names may be shortened without shortening the grouping key. Name-based groups may overlap; disclose the fallback. Unknown channel identities do not contribute to the group count, but their plays remain in the overall total and are disclosed separately.
+- **Top channel groups:** Sum retained recorded plays within each known group, ranked descending with deterministic name/key tie breaks. Show up to five groups. Bar lengths are relative to the top group, not shares of total plays.
+- **Repeat-watch videos:** Number of distinct video URLs whose summed retained count exceeds one. Repeated titles are not evidence of the same video. The top repeat list shows up to three titles with their retained counts.
+- **Last-seen chart:** Count each eligible video once in the UTC month/year of its latest retained access date. A year selector filters this chart only. Zero bars mean no latest records for that month, not zero watching. Omit the chart when dates are unavailable; do not treat the earliest/latest retained dates as complete coverage.
 - **Viewing time:** Show only when reliable per-event playback duration is supplied. Do not multiply video length by view count or infer watch time from history rows.
 - **Activity patterns:** Use only valid timestamps and disclose timezone assumptions. Incomplete history can distort peak-time results.
 - **Topics/categories:** Mark as inferred and identify the method. Prefer metadata-based grouping before adding any classifier.
@@ -116,11 +149,13 @@ Every card should be traceable to its underlying records and provide a short "Ho
 
 Keep the first implementation small and separable:
 
-- **Import adapters:** Parse each supported export into normalized watch events.
-- **Validation and normalization:** Check fields, timestamps, duplicates, and coverage; produce import warnings.
-- **Analytics:** Pure functions that accept normalized events and a period, then return typed metric results.
+- **Import profiles (`src/import-newpipe.js`):** Read ZIP/SQLite, detect NewPipe 9 or PipePipe 901/902, and validate source structure without retaining unrelated settings or raw database data.
+- **Normalization (`src/normalize.js`):** Produce cumulative history items and counted warnings, preserving unknown metadata and date uncertainty.
+- **Analytics (`src/analytics.js`):** Pure functions over normalized history items. Return retained-history totals, stable rankings, repeats, and UTC last-seen distributions. Use a separate event-based model if an event-complete source is added later.
 - **Recap presentation:** Render metric results within the output container, with in-place card navigation as needed; cards should not parse source files or perform hidden calculations.
-- **Export:** Render selected cards to an image or print-friendly format on-device, with explicit user action.
+- **Export (`src/export-card.js`):** Render a user-previewed SVG containing only selected aggregate counts, an honest retained-history scope, and a sample label when applicable. Never include titles, channel names, source URLs, or individual dates in this initial export.
+
+The app remains a static HTML/CSS/JavaScript site that opens directly from disk. Pinned, locally vendored sql.js (embedded WebAssembly) and fflate read SQLite/ZIP without runtime downloads; licenses and SHA-256 hashes are included. No backend or browser persistence is used. A generation token prevents pending file reads from restoring cleared/replaced data. Closing a SQLite database frees its virtual file; raw bytes and normalized rows are not persisted. Clearing removes import state, rendered details, and pending download object URLs. This is app-state deletion, not a claim of forensic memory erasure, and cannot delete files the user already saved.
 
 Prefer local persistence only if needed for a resumable experience. If added, document the storage location, retention behavior, and clear-data path. Do not add a backend, account system, telemetry, or cloud sync without revisiting this design and obtaining explicit user approval.
 
@@ -194,7 +229,7 @@ For this design preview, open in the red theme and provide a keyboard-accessible
 
 ## Open decisions
 
-- Which app/export format should be supported first?
+- Which actual NewPipe/PipePipe exports should be used for compatibility checks, and which older schema should be added next?
 - Is a native desktop or mobile app needed beyond the current browser-based prototype?
 - Should imports be discarded after generating a recap, or should users be able to save them locally?
 - Which export/share formats are needed for the first release?

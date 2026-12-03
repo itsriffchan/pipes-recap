@@ -1,0 +1,5 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/video/a", "title": "Synthetic invalid count", "uploader": null, "access_date": 1735689600000, "repeat_count": -1 },
+  { "uid": 2, "service_id": 0, "url": "", "title": "Synthetic missing identity", "uploader": null, "access_date": 1735689600000, "repeat_count": 1 },
+  { "uid": 3, "service_id": 0, "url": "https://example.invalid/video/c", "title": "Synthetic missing count", "uploader": null, "access_date": 1735689600000, "repeat_count": null }
+]

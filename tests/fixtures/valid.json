@@ -1,0 +1,8 @@
+[
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/video/a", "title": "Synthetic video A", "uploader": "Synthetic channel A", "uploader_url": "https://example.invalid/channel/a", "access_date": 1735689599000, "repeat_count": 2 },
+  { "uid": 1, "service_id": 0, "url": "https://example.invalid/video/a", "title": "Synthetic video A", "uploader": "Synthetic channel A", "uploader_url": "https://example.invalid/channel/a", "access_date": 1735689600000, "repeat_count": 3 },
+  { "uid": 2, "service_id": 0, "url": "https://example.invalid/video/b", "title": "Synthetic video B", "uploader": "Synthetic channel A", "uploader_url": "https://example.invalid/channel/a", "access_date": 1740787200000, "repeat_count": 1 },
+  { "uid": 3, "service_id": 0, "url": "https://example.invalid/video/c", "title": "Synthetic video C", "uploader": "Synthetic channel B", "uploader_url": "https://example.invalid/channel/b", "access_date": 1767225599000, "repeat_count": 2 },
+  { "uid": 4, "service_id": 0, "url": "https://example.invalid/video/d", "title": "Synthetic marked-only video", "uploader": "Synthetic channel B", "uploader_url": "https://example.invalid/channel/b", "access_date": 1767225600000, "repeat_count": 0 },
+  { "uid": 5, "service_id": 1, "url": "https://example.invalid/audio/a", "title": "Synthetic audio", "uploader": "Synthetic creator", "uploader_url": null, "access_date": 1767225600000, "repeat_count": 9 }
+]

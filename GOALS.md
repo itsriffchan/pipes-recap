@@ -24,11 +24,11 @@ Users should be able to:
 - Start with one alternative-client export format that can be verified.
 - Document the tested app/version, export path, and known limitations.
 - Provide clear errors and warnings for malformed or incomplete files.
-- Normalize source records into a common event model without inventing missing values.
+- Normalize source records without inventing missing values; preserve whether they represent dated events or cumulative history counts.
 
 ### 2. Make analytics honest and testable
 
-- Implement metrics as deterministic functions over normalized events.
+- Implement metrics as deterministic functions over normalized records, distinguishing retained-history counts from annual event totals.
 - Define each metric and its assumptions in user-facing language.
 - Omit metrics that the source data cannot support.
 - Test empty, partial, repeated, malformed, and date/time boundary cases.

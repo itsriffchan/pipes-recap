@@ -3,59 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
   <meta id="theme-color" name="theme-color" content="#862f38">
-  <meta name="description" content="A private viewing recap. Explore the ___pipe recap demo with fictional sample data.">
+  <meta name="description" content="A private, on-device recap of your retained NewPipe or PipePipe viewing history.">
   <title>___pipe recap — Viewing recap</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
-  <script defer src="demo-data.js"></script>
+  <script defer src="vendor/fflate.js"></script>
+  <script defer src="vendor/sql.js"></script>
+  <script defer src="src/normalize.js"></script>
+  <script defer src="src/analytics.js"></script>
+  <script defer src="src/import-newpipe.js"></script>
+  <script defer src="src/sample-data.js"></script>
+  <script defer src="src/export-card.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <a class="brand" href="./index.html" aria-label="___pipe recap home"><img id="brand-mark" src="assets/mark-inverse.svg" width="29" height="29" alt="">___pipe recap</a>
-    <div class="header-actions"><span class="demo-label">Static demo</span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="true" title="Switch to light mode"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M10 4a6 6 0 0 1 0 12Z" fill="currentColor" stroke="none"/></svg><span>Dark mode</span></button></div>
+    <div class="header-actions"><span class="demo-label">Early access</span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="true" title="Switch to light mode"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M10 4a6 6 0 0 1 0 12Z" fill="currentColor" stroke="none"/></svg><span>Dark mode</span></button></div>
   </header>
 
   <main id="main" class="workspace">
     <h1 class="sr-only">Your viewing recap</h1>
     <section class="panel import-panel" aria-labelledby="import-heading">
       <div class="panel-heading"><h2 id="import-heading">Your history</h2></div>
-      <p class="panel-description">Start with a viewing history export.</p>
+      <p class="panel-description">Start with a NewPipe or PipePipe backup.</p>
 
       <div class="dropzone" id="dropzone">
         <span class="upload-tile" aria-hidden="true"><svg class="upload-icon" viewBox="0 0 48 48"><path class="upload-arrow" d="M24 30V9m-8 8 8-8 8 8"/><path d="M10 29v7a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-7"/></svg></span>
         <p class="dropzone-title">Drop your file here</p>
         <p class="dropzone-note">or choose it from your device</p>
         <button class="button button-outline" id="choose-file" aria-describedby="import-limit">Choose file</button>
-        <input type="file" id="history-file" hidden aria-label="Choose viewing history file">
+        <input type="file" id="history-file" accept=".zip,.db,application/zip,application/vnd.sqlite3" hidden aria-label="Choose NewPipe or PipePipe database backup">
       </div>
-      <p class="import-limit" id="import-limit">File import isn’t available in this demo.<br>Use sample data to preview the recap.</p>
+      <p class="import-limit" id="import-limit">NewPipe 9 · PipePipe 901/902 · schema versions<br>ZIP or .db · 32 MiB · real-export testing pending</p>
       <p id="import-message" class="inline-message" role="status" hidden></p>
 
-      <div class="sample-action"><button class="button button-primary" id="load-sample">Load sample data <span aria-hidden="true">→</span></button></div>
+      <div class="sample-action" id="sample-action"><button class="button button-primary" id="load-sample">Load sample data <span aria-hidden="true">→</span></button></div>
 
       <div id="sample-summary" class="sample-summary" hidden>
-        <div class="sample-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7Zm0 0v5h4M9 12h6m-6 4h6"/></svg><div><strong>Sample history</strong><span>Fictional data</span></div><button class="text-button" id="clear-sample">Clear</button></div>
-        <dl class="coverage"><div><dt>Period</dt><dd>Jan – Dec 2025</dd></div><div><dt>Timezone</dt><dd>UTC</dd></div></dl>
+        <div class="sample-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7Zm0 0v5h4M9 12h6m-6 4h6"/></svg><div><strong id="history-source"></strong><span id="history-kind"></span></div></div>
+        <dl class="coverage"><div><dt>Scope</dt><dd>All retained YouTube history</dd></div><div><dt>Videos with plays</dt><dd id="review-videos"></dd></div><div><dt>Recorded plays</dt><dd id="review-plays"></dd></div><div><dt>Last-seen range · UTC</dt><dd id="review-dates"></dd></div></dl>
+        <details class="import-notes" id="import-warnings" hidden><summary id="warning-count">Import notes</summary><ul id="warning-list"></ul></details>
+        <div class="import-review" id="import-review"><p>Play counts cover retained history, not a selected year. Review the import, then continue.</p><button class="button button-primary" id="generate-recap">Generate recap <span aria-hidden="true">→</span></button></div>
       </div>
+      <div class="file-actions" id="file-actions" hidden><button class="text-button" id="replace-history">Choose another file</button><button class="text-button" id="clear-sample">Clear data</button></div>
       <p class="local-note"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="8" width="10" height="9" rx="2"/><path d="M7 8V5a3 3 0 0 1 6 0v3"/></svg>Files stay on your device.</p>
     </section>
 
     <section class="panel output-panel" aria-labelledby="output-heading">
-      <div class="panel-heading"><h2 id="output-heading">Your recap</h2><span id="sample-label" class="sample-label" hidden>Sample · 2025</span></div>
+      <div class="panel-heading"><h2 id="output-heading">Your recap</h2><span id="sample-label" class="sample-label" hidden></span></div>
 
       <div class="empty-state" id="empty-state">
         <svg class="empty-icon" viewBox="0 0 88 88" aria-hidden="true"><rect class="empty-card-back" x="20" y="17" width="43" height="55" rx="7" transform="rotate(-12 42 44)"/><g class="empty-card-front"><rect x="27" y="13" width="43" height="55" rx="7"/><path d="M37 49V38m11 11V29m11 20V35M37 58h22"/></g></svg>
         <h3>Your recap appears here</h3>
-        <p>Load sample data to explore the design.</p>
+        <p id="empty-description">Choose a backup or load sample data to begin.</p>
       </div>
 
       <div class="recap" id="recap" hidden>
         <div class="recap-tabs" role="tablist" aria-label="Recap insights">
           <button id="tab-overview" role="tab" aria-selected="true" aria-controls="insight-panel" tabindex="0">Overview</button>
-          <button id="tab-activity" role="tab" aria-selected="false" aria-controls="insight-panel" tabindex="-1">Activity</button>
+          <button id="tab-activity" role="tab" aria-selected="false" aria-controls="insight-panel" tabindex="-1">Last seen</button>
           <button id="tab-channels" role="tab" aria-selected="false" aria-controls="insight-panel" tabindex="-1">Channels</button>
           <button id="tab-repeats" role="tab" aria-selected="false" aria-controls="insight-panel" tabindex="-1">Repeats</button>
         </div>
@@ -68,11 +78,11 @@
     </section>
   </main>
 
-  <footer class="site-footer"><span>Independent project. Not affiliated with YouTube, NewPipe, or PipePipe.</span><button class="text-button" id="about-button">About this demo</button></footer>
-  <noscript><p class="noscript-note">Enable JavaScript to explore the fictional recap. No history is uploaded.</p></noscript>
+  <footer class="site-footer"><span>Independent project. Not affiliated with YouTube, NewPipe, or PipePipe.</span><button class="text-button" id="about-button">Formats &amp; privacy</button></footer>
+  <noscript><p class="noscript-note">Enable JavaScript to read a backup locally. No history is uploaded.</p></noscript>
 
-  <dialog id="about-dialog" class="info-dialog" aria-labelledby="about-title"><button class="icon-button close-dialog" aria-label="Close demo information">×</button><span class="eyebrow">STATIC PREVIEW</span><h2 id="about-title">About ___pipe recap</h2><p>A private viewing recap for alternative video clients. This prototype demonstrates the layout with fictional 2025 data.</p><p>Sample counts are prepared examples, not analytics from an uploaded file. Real file importing and NewPipe/PipePipe export compatibility are not implemented or verified.</p><p>No tracking, network requests, external assets, or browser storage. Watch time and inferred topics are omitted.</p><button class="button button-primary close-dialog">Close</button></dialog>
+  <dialog id="about-dialog" class="info-dialog" aria-labelledby="about-title"><button class="icon-button close-dialog" aria-label="Close format and privacy information">×</button><span class="eyebrow">FORMATS &amp; PRIVACY</span><h2 id="about-title">About ___pipe recap</h2><p>Import an original NewPipe or PipePipe ZIP backup, or its extracted newpipe.db. Supported schemas: NewPipe 9 and PipePipe 901/902. Verified against NewPipe v0.29.2 and PipePipe v5.6.2 source definitions with synthetic fixtures. Compatibility with an actual Android-exported backup is still unverified. Use Export database in your app’s backup settings; settings-only and subscriptions exports do not contain history.</p><p>YouTube history only. Bilibili, Niconico, and other services are excluded with an import note. Other schema versions, PipePipe X, subscriptions/settings JSON, encrypted/split ZIP files, and live database journals are unsupported. Limits: 32 MiB input, 64 MiB expanded database, 100,000 history rows.</p><p>Both formats retain accumulated play counts and last-access dates, not every playback timestamp. Counts cover retained history; the last-seen chart counts videos by their latest retained date, not views per month. Zero-play rows are excluded. Watch time and inferred topics are omitted.</p><p>All parsing and analysis stay on your device. Settings files and unrelated database tables are ignored. No tracking, remote assets, or browser storage. Clear data removes the import and recap from app-managed state; saved exports remain on your device.</p><button class="button button-primary close-dialog">Close</button></dialog>
 
-  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title"><button class="icon-button close-dialog" aria-label="Close card preview">×</button><div><span class="eyebrow">SAMPLE EXPORT</span><h2 id="share-title">Save your recap</h2><p>Choose the highlights to include.</p><fieldset><legend>Card highlights</legend><label><input type="checkbox" name="highlight" value="views" checked> Recorded views</label><label><input type="checkbox" name="highlight" value="channels" checked> Different channels</label><label><input type="checkbox" name="highlight" value="repeat"> Repeat-watch videos</label></fieldset><button class="button button-primary" id="download-card">Save SVG <span aria-hidden="true">↓</span></button><p class="download-note">Saved on your device. Nothing is published.</p><p id="download-status" role="status"></p></div><div class="share-preview" id="share-preview" aria-label="Preview of selected sample highlights"></div></dialog>
+  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title"><button class="icon-button close-dialog" aria-label="Close card preview">×</button><div><span class="eyebrow">SELECTED HIGHLIGHTS</span><h2 id="share-title">Save your recap</h2><p>Only checked totals are included. Video and channel names stay out of the saved card.</p><fieldset><legend>Card highlights</legend><label><input type="checkbox" name="highlight" value="views" checked> Recorded plays</label><label><input type="checkbox" name="highlight" value="channels" checked> Channel groups</label><label><input type="checkbox" name="highlight" value="repeat"> Repeat-watch videos</label></fieldset><button class="button button-primary" id="download-card">Save SVG <span aria-hidden="true">↓</span></button><p class="download-note">Saved on your device. Nothing is published.</p><p id="download-status" role="status"></p></div><div class="share-preview" id="share-preview" aria-label="Preview of selected recap highlights"></div></dialog>
 </body>
 </html>

@@ -1,17 +1,230 @@
 (() => {
   'use strict';
-  const demo = window.RECAP_DEMO;
-  const format = new Intl.NumberFormat('en-US');
   const get = selector => document.querySelector(selector);
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
-  const previousButton = get('#previous-insight');
-  const nextButton = get('#next-insight');
-  const shareDialog = get('#share-dialog');
+  const format = new Intl.NumberFormat('en-US');
+  const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+  const escape = value => window.RecapExport.escapeXml(value);
+  const allTabs = [...document.querySelectorAll('[role="tab"]')];
   const fileInput = get('#history-file');
-  let loaded = false;
-  let insightIndex = 0;
+  const shareDialog = get('#share-dialog');
+  const previous = get('#previous-insight');
+  const next = get('#next-insight');
+  let pending = null;
+  let metrics = null;
+  let cards = [];
+  let index = 0;
+  let selectedYear = null;
+  let generation = 0;
+  let sqlPromise;
+  const downloadUrls = new Set();
 
-  // Theme choice is kept in this page only; refreshing returns to the red demo.
+  function message(text) {
+    get('#import-message').hidden = !text;
+    get('#import-message').textContent = text;
+  }
+  function clearData({ focus = false } = {}) {
+    generation++;
+    pending = null;
+    metrics = null;
+    cards = [];
+    index = 0;
+    selectedYear = null;
+    fileInput.value = '';
+    get('#recap').hidden = true;
+    get('#sample-label').hidden = true;
+    get('#sample-summary').hidden = true;
+    get('#file-actions').hidden = true;
+    get('#dropzone').hidden = false;
+    get('#import-limit').hidden = false;
+    get('#sample-action').hidden = false;
+    get('#choose-file').disabled = false;
+    get('#generate-recap').disabled = false;
+    get('#main').setAttribute('aria-busy', 'false');
+    get('#empty-state').hidden = false;
+    get('#empty-description').textContent = 'Choose a backup or load sample data to begin.';
+    get('#metric-details').open = false;
+    get('#import-warnings').hidden = true;
+    for (const id of ['insight-content', 'metric-explanation', 'share-preview', 'warning-list']) get(`#${id}`).replaceChildren();
+    for (const id of ['history-source', 'history-kind', 'review-videos', 'review-plays', 'review-dates', 'download-status']) get(`#${id}`).textContent = '';
+    shareDialog.close();
+    for (const url of downloadUrls) URL.revokeObjectURL(url);
+    downloadUrls.clear();
+    message('');
+    if (focus) get('#choose-file').focus();
+  }
+
+  function stageImport(result) {
+    pending = result;
+    metrics = window.RecapAnalytics.analyze(result.items);
+    get('#dropzone').hidden = true;
+    get('#import-limit').hidden = true;
+    get('#sample-action').hidden = true;
+    get('#sample-summary').hidden = false;
+    get('#file-actions').hidden = false;
+    get('#import-review').hidden = false;
+    get('#history-source').textContent = result.source;
+    get('#history-kind').textContent = result.sample ? 'Fictional sample data' : `Read locally · ${format.format(result.rowCount)} history rows`;
+    get('#review-videos').textContent = format.format(metrics.uniqueVideos);
+    get('#review-plays').textContent = format.format(metrics.plays);
+    get('#review-dates').textContent = metrics.earliest === null ? 'Unknown' : `${dateFormat.format(metrics.earliest)} – ${dateFormat.format(metrics.latest)}`;
+    get('#warning-list').replaceChildren();
+    for (const warning of result.warnings) {
+      const row = document.createElement('li');
+      row.textContent = warning.message;
+      get('#warning-list').append(row);
+    }
+    get('#warning-count').textContent = `Import notes (${result.warnings.length})`;
+    get('#import-warnings').hidden = !result.warnings.length;
+    get('#import-warnings').open = false;
+    get('#empty-description').textContent = 'Review your import on the left, then generate the recap.';
+    message(metrics.uniqueVideos ? 'Import ready to review.' : 'No eligible YouTube videos with positive play counts were found. Review the import notes.');
+    get('#generate-recap').focus();
+  }
+
+  async function readFile(file) {
+    clearData();
+    const request = generation;
+    get('#file-actions').hidden = false;
+    get('#main').setAttribute('aria-busy', 'true');
+    get('#choose-file').disabled = true;
+    message('Reading your backup locally…');
+    try {
+      if (!Number.isSafeInteger(file.size) || file.size === 0) throw new window.RecapImport.DataError('empty-file', 'The selected file is empty. Choose a NewPipe or PipePipe ZIP backup or extracted database.');
+      if (file.size > window.RecapImport.LIMITS.fileBytes) {
+        message('This file exceeds the 32 MiB input limit. Choose a smaller backup.');
+        return;
+      }
+      const buffer = await file.arrayBuffer();
+      if (request !== generation) return;
+      if (typeof window.initSqlJs !== 'function') throw new Error('reader-unavailable');
+      sqlPromise ||= window.initSqlJs({ print: () => {}, printErr: () => {} });
+      const SQL = await sqlPromise;
+      if (request !== generation) return;
+      const result = window.RecapImport.importBackup(new Uint8Array(buffer), SQL);
+      if (request !== generation) return;
+      stageImport(result);
+    } catch (error) {
+      if (request !== generation) return;
+      // Never display or log dependency errors: they can contain source values.
+      clearData();
+      message(error instanceof window.RecapImport.DataError ? error.message : 'The file could not be read locally. Check that it is accessible and use a modern browser with WebAssembly enabled.');
+    } finally {
+      if (request === generation) {
+        get('#main').setAttribute('aria-busy', 'false');
+        get('#choose-file').disabled = false;
+      }
+    }
+  }
+
+  const definitions = {
+    overview: {
+      markup: () => `<p class="insight-eyebrow">All retained YouTube history</p><div class="big-number">${format.format(metrics.plays)}</div><h3 class="insight-title">Recorded plays</h3><p class="insight-note">Accumulated counts in valid retained rows. Not an annual total.</p><dl class="overview-facts"><div><dt>Unique videos</dt><dd>${format.format(metrics.uniqueVideos)}</dd></div><div><dt>Channel groups</dt><dd>${format.format(metrics.channelCount)}</dd></div></dl>`,
+      explanation: () => `<p>Sum positive repeat_count values across valid YouTube history rows. Unique videos use source stream URLs. Zero-play marked-only rows and invalid rows are excluded and reported. Multiple retained rows for a video are summed, matching the source apps’ statistics queries. These counts do not establish full plays, watch time, or views within a particular year.</p>${pending.warnings.length ? '<p>See Import notes for excluded rows or incomplete metadata. Totals describe the usable retained records only.</p>' : ''}`
+    },
+    activity: {
+      markup: () => {
+        const year = metrics.years.find(item => item.year === selectedYear);
+        const maximum = Math.max(1, ...year.months);
+        const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `<p class="insight-eyebrow">Latest retained dates · UTC</p><div class="activity-title-row"><h3 class="activity-heading">Videos last seen</h3><label class="year-picker">Year <select id="activity-year">${metrics.years.map(item => `<option value="${item.year}"${item.year === selectedYear ? ' selected' : ''}>${item.year}</option>`).join('')}</select></label></div><div class="activity-chart" role="img" aria-label="Videos grouped by their latest retained access month in ${selectedYear}. This is not monthly watch activity. Exact counts are in the details.">${year.months.map((count, month) => `<div class="chart-column" style="--item-index:${month}" title="${names[month]}: ${count} videos"><div class="chart-bar${count && count === maximum ? ' peak' : ''}" style="--bar-height:${count / maximum * 85}%"></div><span>${names[month]}</span></div>`).join('')}</div><p class="chart-caption"><span>Videos, not views per month</span><strong>${format.format(year.months.reduce((a, b) => a + b, 0))} last seen in ${selectedYear}</strong></p>`;
+      },
+      explanation: () => {
+        const year = metrics.years.find(item => item.year === selectedYear);
+        return `<p>Each eligible video contributes once at its latest retained access date, using UTC epoch milliseconds. Earlier playback timestamps are not retained. Empty months mean no videos have a retained latest date in that month; they do not mean no watching occurred. ${metrics.undatedVideos} videos have unknown dates and are omitted from this chart.</p><table><caption>Videos last seen in ${selectedYear} · UTC</caption><thead><tr><th scope="col">Month</th><th scope="col">Videos</th></tr></thead><tbody>${year.months.map((count, month) => `<tr><th scope="row">${month + 1}</th><td>${count}</td></tr>`).join('')}</tbody></table>`;
+      }
+    },
+    channels: {
+      markup: () => {
+        const maximum = metrics.channels[0].plays;
+        return `<p class="insight-eyebrow">Top channel groups · retained plays</p><ol class="channel-list">${metrics.channels.slice(0, 5).map((channel, order) => `<li class="channel-row" style="--item-index:${order}"><span class="channel-rank" aria-hidden="true">${String(order + 1).padStart(2, '0')}</span><span class="channel-info"><span class="channel-name">${escape(channel.name)}</span><span class="channel-meter" style="--channel-width:${channel.plays / maximum * 100}%" aria-hidden="true"></span></span><span class="channel-count">${format.format(channel.plays)}<small>plays</small></span></li>`).join('')}</ol><p class="insight-note">${metrics.unknownChannelPlays ? `${format.format(metrics.unknownChannelPlays)} additional plays have unknown channel identity.` : 'Ranked across all retained history.'}</p>`;
+      },
+      explanation: () => '<p>Group by uploader URL when available, otherwise by trimmed, normalized, case-insensitive uploader name. Names can overlap; these are channel groups, not a guaranteed count of unique creators. Unknown channel plays are included in the overall total but not the ranking. Bars are relative to the top channel, not shares of all views.</p>'
+    },
+    repeats: {
+      markup: () => `<p class="insight-eyebrow">Repeat watches · retained history</p><div class="big-number">${format.format(metrics.repeatVideos)}</div><h3 class="insight-title">Videos with more than one recorded play</h3>${metrics.repeats.length ? `<ol class="repeat-list">${metrics.repeats.slice(0, 3).map(item => `<li><span>${escape(item.title || 'Untitled video')}</span><strong>${format.format(item.plays)} plays</strong></li>`).join('')}</ol>` : '<p class="repeat-description">No repeat-watch videos appear in the usable records.</p>'}`,
+      explanation: () => '<p>Count distinct video URLs whose summed retained play count exceeds one. A video with three plays contributes one repeat-watch video. This is not a count of extra plays, completed views, or replays within a particular year.</p>'
+    }
+  };
+
+  function render() {
+    const name = cards[index];
+    get('#insight-content').innerHTML = definitions[name].markup();
+    get('#metric-explanation').innerHTML = definitions[name].explanation();
+    get('#metric-details').open = false;
+    get('#insight-panel').setAttribute('aria-labelledby', `tab-${name}`);
+    for (const tab of allTabs) {
+      const selected = tab.id === `tab-${name}`;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    if (index === 0 && document.activeElement === previous) next.focus();
+    if (index === cards.length - 1 && document.activeElement === next) previous.focus();
+    previous.disabled = index === 0;
+    next.disabled = index === cards.length - 1;
+    get('#insight-position').textContent = `${index + 1} of ${cards.length}`;
+    get('#activity-year')?.addEventListener('change', event => {
+      selectedYear = Number(event.target.value);
+      render();
+      get('#activity-year').focus();
+    });
+  }
+  function selectCard(destination) {
+    if (!pending || destination < 0 || destination >= cards.length) return;
+    index = destination;
+    render();
+  }
+  get('#generate-recap').addEventListener('click', () => {
+    if (!pending || !metrics) return;
+    cards = ['overview', ...(metrics.years.length ? ['activity'] : []), ...(metrics.channels.length ? ['channels'] : []), 'repeats'];
+    selectedYear = metrics.years[0]?.year ?? null;
+    index = 0;
+    for (const tab of allTabs) tab.hidden = !cards.includes(tab.id.replace('tab-', ''));
+    get('#empty-state').hidden = true;
+    get('#recap').hidden = false;
+    get('#sample-label').hidden = false;
+    get('#sample-label').textContent = pending.sample ? 'Sample · retained history' : 'Retained history';
+    get('#import-review').hidden = true;
+    message('');
+    render();
+    get('#tab-overview').focus();
+  });
+  allTabs.forEach(tab => {
+    tab.addEventListener('click', () => selectCard(cards.indexOf(tab.id.replace('tab-', ''))));
+    tab.addEventListener('keydown', event => {
+      if (!cards.length) return;
+      const current = cards.indexOf(tab.id.replace('tab-', ''));
+      const destinations = { ArrowRight: (current + 1) % cards.length, ArrowLeft: (current + cards.length - 1) % cards.length, Home: 0, End: cards.length - 1 };
+      if (!(event.key in destinations)) return;
+      event.preventDefault();
+      selectCard(destinations[event.key]);
+      get(`#tab-${cards[index]}`).focus();
+    });
+  });
+  previous.addEventListener('click', () => selectCard(index - 1));
+  next.addEventListener('click', () => selectCard(index + 1));
+
+  get('#choose-file').addEventListener('click', () => fileInput.click());
+  get('#replace-history').addEventListener('click', () => { clearData(); fileInput.click(); });
+  get('#clear-sample').addEventListener('click', () => clearData({ focus: true }));
+  get('#load-sample').addEventListener('click', () => { clearData(); stageImport(window.RecapSample.createSample()); });
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (file) void readFile(file);
+    fileInput.value = '';
+  });
+  document.addEventListener('dragover', event => event.preventDefault());
+  document.addEventListener('drop', event => event.preventDefault());
+  const dropzone = get('#dropzone');
+  dropzone.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('drag-over'); });
+  dropzone.addEventListener('dragleave', event => { if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove('drag-over'); });
+  dropzone.addEventListener('drop', event => {
+    event.preventDefault();
+    dropzone.classList.remove('drag-over');
+    const files = event.dataTransfer?.files;
+    if (files?.length === 1) void readFile(files[0]);
+    else { clearData(); message('Choose one NewPipe or PipePipe ZIP backup or database file at a time.'); }
+  });
+
   get('#theme-toggle').addEventListener('click', () => {
     const dark = document.documentElement.getAttribute('data-theme') !== 'dark';
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -21,135 +234,6 @@
     get('#brand-mark').setAttribute('src', dark ? 'assets/mark-inverse.svg' : 'assets/mark.svg');
     if (shareDialog.open) updatePreview();
   });
-
-  // All displayed figures are prepared synthetic aggregates, not imported analytics.
-  const insights = [
-    {
-      name: 'overview',
-      markup: () => `<p class="insight-eyebrow">2025 overview</p><div class="big-number">${format.format(demo.views)}</div><h3 class="insight-title">Recorded views</h3><p class="insight-note">Viewing events, including repeat watches.</p><dl class="overview-facts"><div><dt>Different channels</dt><dd>${demo.channelCount}</dd></div><div><dt>Repeat-watch videos</dt><dd>${demo.repeatVideos}</dd></div></dl>`,
-      explanation: () => '<p>One recorded view represents one valid viewing event, including repeats. Channels count distinct channel identities; repeat-watch videos count distinct video IDs with at least two events in the period. These fictional totals are display examples, not calculated analytics. They do not measure watch time.</p>'
-    },
-    {
-      name: 'activity',
-      markup: () => {
-        const maximum = Math.max(...demo.months.map(([, views]) => views));
-        const columns = demo.months.map(([month, views], index) => `<div class="chart-column" style="--item-index:${index}" title="${month}: ${views} sample views"><div class="chart-bar${views === maximum ? ' peak' : ''}" style="--bar-height:${views / maximum * 85}%"></div><span>${month.slice(0, 3)}</span></div>`).join('');
-        return `<p class="insight-eyebrow">Viewing activity</p><h3 class="activity-heading">Your year by month</h3><div class="activity-chart" role="img" aria-label="Fictional monthly recorded views. September has the most with 321. Exact counts are in the calculation details.">${columns}</div><p class="chart-caption"><span>Recorded views · UTC</span><strong>September: 321 views</strong></p>`;
-      },
-      explanation: () => `<p>Sample events grouped by UTC calendar month. The fictional sample covers Jan 1 – Dec 31, 2025. Missing coverage in a real export would remain unknown.</p><table><caption>Sample recorded views, 2025</caption><thead><tr><th scope="col">Month</th><th scope="col">Views</th></tr></thead><tbody>${demo.months.map(([month, views]) => `<tr><th scope="row">${month}</th><td>${views}</td></tr>`).join('')}</tbody></table>`
-    },
-    {
-      name: 'channels',
-      markup: () => {
-        const maximum = Math.max(...demo.channels.map(channel => channel.views));
-        return `<p class="insight-eyebrow">Top channels</p><ol class="channel-list">${demo.channels.map((channel, index) => `<li class="channel-row" style="--item-index:${index}"><span class="channel-rank" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><span class="channel-info"><span class="channel-name">${channel.name}</span><span class="channel-meter" style="--channel-width:${channel.views / maximum * 100}%" aria-hidden="true"></span></span><span class="channel-count">${channel.views}<small>views</small></span></li>`).join('')}</ol><p class="insight-note">All creators are fictional.</p>`;
-      },
-      explanation: () => '<p>Channels ranked by recorded views in the sample period, including repeat events. Bar lengths are relative to the top channel, not shares of all views. A real recap would group by normalized channel identity and keep unknown values separate. Names and counts here are fictional.</p>'
-    },
-    {
-      name: 'repeats',
-      markup: () => `<p class="insight-eyebrow">Repeat watches</p><div class="big-number">${demo.repeatVideos}</div><h3 class="insight-title">Videos watched more than once</h3><p class="repeat-description">Distinct videos with two or more recorded viewing events during 2025.</p><p class="insight-note">Sample count · not a count of extra views.</p>`,
-      explanation: () => '<p>Count distinct stable video IDs with more than one valid event in the selected period. A video watched three times contributes one repeat-watch video. Without reliable IDs and repeated events, this metric would be omitted. This demo uses a fictional prepared total.</p>'
-    }
-  ];
-
-  function renderInsight() {
-    const insight = insights[insightIndex];
-    get('#insight-content').innerHTML = insight.markup();
-    get('#metric-explanation').innerHTML = insight.explanation();
-    get('#metric-details').open = false;
-    get('#insight-panel').setAttribute('aria-labelledby', `tab-${insight.name}`);
-    tabs.forEach((tab, index) => {
-      tab.setAttribute('aria-selected', String(index === insightIndex));
-      tab.tabIndex = index === insightIndex ? 0 : -1;
-    });
-    // Avoid leaving focus on a button that is about to become disabled.
-    if (insightIndex === 0 && document.activeElement === previousButton) nextButton.focus();
-    if (insightIndex === insights.length - 1 && document.activeElement === nextButton) previousButton.focus();
-    previousButton.disabled = insightIndex === 0;
-    nextButton.disabled = insightIndex === insights.length - 1;
-    get('#insight-position').textContent = `${insightIndex + 1} of ${insights.length}`;
-  }
-
-  function selectInsight(index) {
-    if (!loaded || index < 0 || index >= insights.length) return;
-    insightIndex = index;
-    renderInsight();
-  }
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectInsight(index));
-    tab.addEventListener('keydown', event => {
-      const destinations = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
-      if (!(event.key in destinations)) return;
-      event.preventDefault();
-      const destination = destinations[event.key];
-      selectInsight(destination);
-      tabs[destination].focus();
-    });
-  });
-  previousButton.addEventListener('click', () => selectInsight(insightIndex - 1));
-  nextButton.addEventListener('click', () => selectInsight(insightIndex + 1));
-
-  function setLoaded(value) {
-    loaded = value;
-    get('#recap').hidden = !value;
-    get('#sample-summary').hidden = !value;
-    get('#sample-label').hidden = !value;
-    get('#empty-state').hidden = value;
-    get('#dropzone').hidden = value;
-    get('#import-limit').hidden = value;
-    get('#load-sample').innerHTML = `${value ? 'Reload' : 'Load'} sample data <span aria-hidden="true">→</span>`;
-    insightIndex = 0;
-    if (value) renderInsight();
-    else {
-      get('#insight-content').replaceChildren();
-      get('#metric-explanation').replaceChildren();
-      get('#metric-details').open = false;
-      shareDialog.close();
-      get('#share-preview').replaceChildren();
-    }
-  }
-
-  get('#load-sample').addEventListener('click', () => {
-    get('#import-message').hidden = true;
-    get('#import-message').textContent = '';
-    setLoaded(true);
-  });
-  get('#clear-sample').addEventListener('click', () => {
-    setLoaded(false);
-    fileInput.value = '';
-    get('#load-sample').focus();
-  });
-  get('#choose-file').addEventListener('click', () => fileInput.click());
-
-  // File selection demonstrates the intended control only. Never read the file or
-  // substitute sample results for it before an export format has been verified.
-  function explainUnavailableImport() {
-    setLoaded(false);
-    fileInput.value = '';
-    get('#import-message').hidden = false;
-    get('#import-message').textContent = 'File importing is not implemented yet. Your file was not read. Select Load sample data to preview a fictional recap.';
-  }
-  fileInput.addEventListener('change', () => {
-    if (fileInput.files.length) explainUnavailableImport();
-  });
-  const dropzone = get('#dropzone');
-  // Prevent files dropped outside the container from navigating away from the demo.
-  document.addEventListener('dragover', event => event.preventDefault());
-  document.addEventListener('drop', event => event.preventDefault());
-  dropzone.addEventListener('dragover', event => {
-    event.preventDefault();
-    dropzone.classList.add('drag-over');
-  });
-  dropzone.addEventListener('dragleave', event => {
-    if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove('drag-over');
-  });
-  dropzone.addEventListener('drop', event => {
-    event.preventDefault();
-    dropzone.classList.remove('drag-over');
-    if (event.dataTransfer?.files.length) explainUnavailableImport();
-  });
-
   get('#about-button').addEventListener('click', () => get('#about-dialog').showModal());
   document.querySelectorAll('dialog').forEach(dialog => {
     dialog.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', () => dialog.close()));
@@ -160,48 +244,36 @@
     });
   });
 
-  function keepsakeSvg() {
-    const palette = document.documentElement.getAttribute('data-theme') === 'dark'
-      ? { page: '#862f38', surface: '#70232e', ink: '#fff7f0', accent: '#fff7f0', muted: '#f0d5d0', line: '#ce8c90' }
-      : { page: '#faf7f5', surface: '#fff', ink: '#302727', accent: '#b64e4e', muted: '#776c69', line: '#d7b5ad' };
-    const selected = [...shareDialog.querySelectorAll('input:checked')].map(input => input.value);
-    const highlights = [
-      { key: 'views', value: format.format(demo.views), label: 'Recorded views' },
-      { key: 'channels', value: String(demo.channelCount), label: 'Different channels' },
-      { key: 'repeat', value: String(demo.repeatVideos), label: 'Repeat-watch videos' }
-    ].filter(highlight => selected.includes(highlight.key));
-    const rows = highlights.map((highlight, index) => `<g transform="translate(38 ${220 + index * 105})"><text font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="60" letter-spacing="-2" fill="${palette.accent}">${highlight.value}</text><text y="27" font-size="14" fill="${palette.muted}">${highlight.label}</text></g>`).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640" role="img" aria-labelledby="card-title card-desc"><title id="card-title">___pipe recap 2025 sample card</title><desc id="card-desc">Fictional sample data. ${highlights.map(highlight => `${highlight.value} ${highlight.label}`).join('. ')}.</desc><rect width="480" height="640" fill="${palette.page}"/><rect x="18" y="108" width="444" height="421" rx="16" fill="${palette.surface}" stroke="${palette.line}"/><g fill="${palette.ink}" font-family="Arial, Helvetica, sans-serif"><text x="240" y="66" text-anchor="middle" font-size="32" font-weight="700" letter-spacing="-1.5">___pipe recap</text><path d="M38 95H442" stroke="${palette.line}"/><text x="38" y="141" font-size="13" fill="${palette.muted}">2025 viewing recap</text>${rows}<path d="M38 554H442" stroke="${palette.line}" stroke-dasharray="4 5"/><text x="38" y="586" font-size="11" fill="${palette.muted}">Fictional sample data · UTC</text><text x="38" y="609" font-size="10" fill="${palette.muted}">Independent project</text></g></svg>`;
+  function cardSvg() {
+    if (!metrics || !pending) return '';
+    return window.RecapExport.createCard({ metrics, selected: [...shareDialog.querySelectorAll('input:checked')].map(input => input.value), dark: document.documentElement.getAttribute('data-theme') === 'dark', sample: pending.sample });
   }
   function updatePreview() {
-    get('#share-preview').innerHTML = keepsakeSvg();
-    const hasSelection = shareDialog.querySelectorAll('input:checked').length > 0;
-    get('#download-card').disabled = !hasSelection;
-    get('#download-status').textContent = hasSelection ? '' : 'Select at least one highlight to save.';
+    const svg = cardSvg();
+    get('#share-preview').innerHTML = svg;
+    get('#download-card').disabled = !svg;
+    get('#download-status').textContent = svg ? '' : 'Select at least one highlight to save.';
   }
-  get('#share-button').addEventListener('click', () => {
-    if (!loaded) return;
-    updatePreview();
-    shareDialog.showModal();
-  });
+  get('#share-button').addEventListener('click', () => { if (pending && cards.length) { updatePreview(); shareDialog.showModal(); } });
   shareDialog.querySelectorAll('input').forEach(input => input.addEventListener('change', updatePreview));
   get('#download-card').addEventListener('click', () => {
-    if (!loaded || !shareDialog.querySelectorAll('input:checked').length) return;
+    const svg = cardSvg();
+    if (!svg) return;
     let url;
     let link;
     try {
-      url = URL.createObjectURL(new Blob([keepsakeSvg()], { type: 'image/svg+xml;charset=utf-8' }));
+      url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      downloadUrls.add(url);
       link = document.createElement('a');
       link.href = url;
-      link.download = '___pipe-recap-2025-sample.svg';
+      link.download = pending.sample ? '___pipe-recap-sample.svg' : '___pipe-recap.svg';
       document.body.append(link);
       link.click();
-      get('#download-status').textContent = 'Your sample card is ready. Check your browser’s downloads.';
-    } catch {
-      get('#download-status').textContent = 'The card could not be saved. Try again in a browser that allows downloads.';
-    } finally {
+      get('#download-status').textContent = 'Your card is ready. Check your browser’s downloads.';
+    } catch { get('#download-status').textContent = 'The card could not be saved. Try a browser that allows local downloads.'; }
+    finally {
       link?.remove();
-      if (url) setTimeout(() => URL.revokeObjectURL(url), 10000);
+      if (url) setTimeout(() => { URL.revokeObjectURL(url); downloadUrls.delete(url); }, 10000);
     }
   });
 })();
